@@ -18,7 +18,10 @@ p = argparse.ArgumentParser()
 p.add_argument("arm", choices=["stock", "recover"])
 p.add_argument("output", type=Path)
 p.add_argument("--live", action="store_true")
+p.add_argument("--stage", choices=list("BCDE"), help="Cumulative recovery experiment")
 args = p.parse_args()
+if args.stage and args.arm != "recover":
+    p.error("--stage requires recover")
 upstream = Path(os.environ["SYMPHONY"]).resolve()
 if subprocess.check_output(
     ["git", "rev-parse", "HEAD"], cwd=upstream, text=True
@@ -67,19 +70,38 @@ if args.live:
         sys.exit("Provider confirmation missing")
 
 
-if image := os.environ.get("SF_IMAGE_PATH"):
-    if not Path(image).is_absolute():
-        sys.exit("SF_IMAGE_PATH must be absolute")
-    if args.live and (
-        Path(image).exists() != (args.arm == "recover") or Path(image).is_symlink()
-    ):
-        sys.exit(
-            "Use a fresh snapshot path for stock and its existing ledger for recovery"
-        )
-    env["SF_IMAGE_PATH"] = image
+if args.stage:
+    env["SF_STAGE"] = args.stage
+    env["SF_STOP_BIN"] = str(
+        Path(os.environ.get("SF_STOP_BIN", here / "runs/stop")).resolve(strict=True)
+    )
+if args.live:
+    existing = args.arm == "recover" and args.stage != "B"
+    paths = set()
+    for key in ["SF_IMAGE_PATH", "SF_DAY_IMAGE"] if args.stage else ["SF_IMAGE_PATH"]:
+        path = Path(os.environ.get(key, ""))
+        if not path.is_absolute() or not path.parent.is_dir():
+            sys.exit(f"{key} requires an absolute path under an existing directory")
+        if path.is_symlink() or path.exists() != existing or path.resolve() in paths:
+            sys.exit(
+                f"{key} must be a distinct {'existing' if existing else 'fresh'} ledger"
+            )
+        if existing:
+            info = path.stat()
+            if (
+                not path.is_file()
+                or info.st_uid != os.getuid()
+                or info.st_nlink != 1
+                or info.st_mode & 0o077
+            ):
+                sys.exit(f"Expected private ledger for {key}")
+        paths.add(path.resolve())
+        env[key] = str(path)
 
 root = Path(env["SF_ROOT"])
 root.mkdir(mode=0o700)
+if args.stage:
+    (root / "stage").write_text(args.stage)
 (root / "index").write_text("2")
 (root / "TASK.md").write_text(CASES[1].task())
 mix = ["mix", "run", "--no-start", here / "bench/loss.exs"]
@@ -137,7 +159,7 @@ deleted = [
     and e.get("live") == args.live
     and (not args.live or e["verified404"])
 ]
-if deleted != expected or (
+if sorted(deleted) != sorted(expected) or (
     args.arm == "recover" and not any(e.get("syntaxVerified") for e in events)
 ):
     sys.exit("Missing recovery or cleanup evidence")

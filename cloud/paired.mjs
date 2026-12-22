@@ -21,14 +21,15 @@ export async function paired({
 }) {
   const arm = process.env.SF_SESSION;
   assert(["stock", "recover"].includes(arm));
+  const stage = process.env.SF_STAGE;
+  if (stage) assert(arm === "recover" && ["B", "C", "D", "E"].includes(stage));
+  const reuse = arm === "recover" && stage !== "B";
   const live = Boolean(archive);
   const path = process.env.SF_IMAGE_PATH;
   const image = live ? await import("./image.mjs") : null;
   const template =
-    live && arm === "recover"
-      ? (await readFile(path, "utf8")).trim()
-      : undefined;
-  if (live && arm === "recover") assert(template && template !== "base");
+    live && reuse ? (await readFile(path, "utf8")).trim() : undefined;
+  if (live && reuse) assert(template && template !== "base");
   async function setup(box) {
     if (!live) return;
     if (template) await image.verifyImage(box);
@@ -119,80 +120,131 @@ export async function paired({
     else assert.equal(verified.id, sid);
     log({ phase, sessionHash: sha(sid), historyVerified: phase === "b" });
   }
-  const manifest = await sandbox(
-    "e2b",
-    async (box) => {
-      await box.upload("hf-source", input);
-      await box.run("cp hf-source repair.py");
-      await turn(box, "a");
-      await box.run("cp repair.py hf-edit && cp session.json hf-session.json");
-      const data = await verify(box);
-      session = await box.download("hf-session.json");
-      assert(session.length < 65536 && JSON.parse(session).id === sid);
-      const m = core.createArtifactManifest(
-        [
-          ["repair.py", data],
-          ["session.json", session],
-        ].map(([name, b]) => ({
-          name,
-          path: name,
-          sizeBytes: b.length,
-          sha256: sha(b),
-          contentType: "application/octet-stream",
-        })),
-      );
-      assert(core.verifyArtifactManifest(m).valid);
-      log({ checkpoint: m.digest.value, edit: sha(data) });
-      await publish("a.out", data);
-      await wait("inject");
-      return m;
-    },
-    template,
-    setup,
-  );
-  const lost = now();
-  await publish("lost", "ok");
-  if (arm === "stock") return;
-  const restored = await wait("b.in");
-  assert(core.verifyArtifactManifest(manifest).valid);
-  const result = await sandbox(
-    "daytona",
-    async (box) => {
-      for (const [name, file, b] of [
-        ["repair.py", "hf-edit", restored],
-        ["session.json", "hf-session.json", session],
-      ]) {
-        assert.equal(
-          manifest.entries.find((e) => e.name === name).sha256,
-          sha(b),
+  // Preload immutable bytes, but never run the replacement before Fabric
+  // hands the new attempt its own independently restored workspace.
+  const checkpoint = Promise.withResolvers();
+  const admitted = Promise.withResolvers();
+  let manifest, lost, target, readyAt;
+  function startTarget() {
+    assert(!target);
+    target = sandbox(
+      "daytona",
+      async (box) => {
+        const data = await checkpoint.promise;
+        if (!data) return;
+        assert(core.verifyArtifactManifest(manifest).valid);
+        const files = [
+          ["repair.py", "hf-edit", data],
+          ["session.json", "hf-session.json", session],
+        ];
+        for (const [name, file, b] of files) {
+          assert.equal(
+            manifest.entries.find((e) => e.name === name).sha256,
+            sha(b),
+          );
+          await box.upload(file, b);
+          assert.equal(
+            await box.run(
+              "cp " +
+                file +
+                " " +
+                name +
+                " && sha256sum " +
+                name +
+                " | cut -d' ' -f1",
+            ),
+            sha(b),
+          );
+        }
+        log({ prepared: true });
+        const restored = await admitted.promise;
+        if (!restored) return;
+        check();
+        assert(restored.equals(data));
+        log({ runtimeReadyMs: readyAt - lost, restoreMs: now() - lost });
+        await turn(box, "b");
+        const out = await verify(box);
+        assert(out.equals(restored));
+        log({ syntaxVerified: true, verifiedMs: now() - lost });
+        return out;
+      },
+      undefined,
+      async (box) => {
+        if (live) {
+          if (["C", "D", "E"].includes(stage))
+            await image.readyDay(box, log, archive);
+          else await image.prepare(box, archive);
+          if (stage === "B") {
+            const started = now();
+            await box.createDaySnapshot();
+            log({ daySnapshotMs: now() - started });
+          }
+        }
+        readyAt = now();
+        log({ targetRuntimeReady: true });
+      },
+    );
+    target.catch((error) =>
+      log({
+        targetFailure: error.name,
+        location: error.stack
+          ?.split("\n")
+          .slice(1, 4)
+          .map((x) => x.match(/([a-z]+\.mjs:\d+)/)?.[1]),
+      }),
+    ); // Re-throw from finally after both guests close.
+  }
+  try {
+    await sandbox(
+      "e2b",
+      async (box) => {
+        if (stage === "E") startTarget();
+        await box.upload("hf-source", input);
+        await box.run("cp hf-source repair.py");
+        await turn(box, "a");
+        await box.run(
+          "cp repair.py hf-edit && cp session.json hf-session.json",
         );
-        await box.upload(file, b);
-        assert.equal(
-          await box.run(
-            "cp " +
-              file +
-              " " +
-              name +
-              " && sha256sum " +
-              name +
-              " | cut -d' ' -f1",
-          ),
-          sha(b),
+        const data = await verify(box);
+        session = await box.download("hf-session.json");
+        assert(session.length < 65536 && JSON.parse(session).id === sid);
+        const m = core.createArtifactManifest(
+          [
+            ["repair.py", data],
+            ["session.json", session],
+          ].map(([name, b]) => ({
+            name,
+            path: name,
+            sizeBytes: b.length,
+            sha256: sha(b),
+            contentType: "application/octet-stream",
+          })),
         );
-      }
-      log({ restoreMs: now() - lost });
+        assert(core.verifyArtifactManifest(m).valid);
+        log({ checkpoint: m.digest.value, edit: sha(data) });
+        manifest = m;
+        checkpoint.resolve(data);
+        await publish("a.out", data);
+        await wait("inject");
+        log({ lossRequested: true });
+      },
+      template,
+      setup,
+    );
 
-      await turn(box, "b");
-      const out = await verify(box);
-      assert(out.equals(restored));
-      log({ syntaxVerified: true, verifiedMs: now() - lost });
-      return out;
-    },
-    undefined,
-    async (box) => {
-      if (live) await image.prepare(box, archive);
-      log({ runtimeReadyMs: now() - lost });
-    },
-  );
-  await publish("b.out", result);
+    lost = now();
+    await publish("lost", "ok");
+    if (arm === "stock") return;
+    if (stage === "D") startTarget();
+    const restored = await wait("b.in");
+    if (!target) startTarget();
+    admitted.resolve(restored);
+    const result = await target;
+    assert(result);
+    await publish("b.out", result);
+  } finally {
+    checkpoint.resolve(null);
+    admitted.resolve(null);
+    await target;
+  }
 }

@@ -95,6 +95,7 @@ if (live) {
 }
 async function sandbox(name, fn, image, setup) {
   check();
+  log({ name, opening: true });
   const box = live ? await open(name, 10, image) : await local();
   try {
     log({ name, opened: true });

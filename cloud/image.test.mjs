@@ -85,3 +85,12 @@ test("only accept the exact ID in a private image handoff", async () => {
     await rmdir(dir);
   }
 });
+
+import { readyDay } from "./image.mjs";
+
+test("reject a corrupt snapshot without running Codex", async () => {
+  let calls = 0;
+  const box = {run: async () => {calls++; return "bad\nmissing";}};
+  await assert.rejects(readyDay(box, () => {}, Buffer.alloc(0)));
+  assert.equal(calls, 1);
+});

@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 
 import { createSnapshot, deleteSnapshot, verifyImage } from "./image.mjs";
 
+import { captureDay, dayTemplate, removeDay } from "./day.mjs";
 const images = new Set();
 
 export async function authorizeImage(id) {
@@ -121,7 +122,7 @@ export async function open(phase, minutes = 5, template = "base") {
   const key = e2b ? source : target;
   const owner = randomUUID();
   const sdk = createRequire(join(process.env.CAPSULE_PI_DIR, "package.json"));
-  let box, id;
+  let box, id, api, day;
   try {
     if (e2b) {
       const { Sandbox } = await import(pathToFileURL(sdk.resolve("e2b")));
@@ -139,14 +140,10 @@ export async function open(phase, minutes = 5, template = "base") {
       const { Daytona, Image } = await import(
         pathToFileURL(sdk.resolve("@daytona/sdk"))
       );
-      const api = new Daytona({
-        apiKey: key,
-        apiUrl: "https://app.daytona.io/api",
-        target: "eu",
-        requestTimeoutMs: 30000,
-        useDeprecatedPolling: true,
-        otelEnabled: false,
-      });
+      api = client(Daytona, key);
+      if (["C", "D", "E"].includes(process.env.SF_STAGE)) {
+        day = await dayTemplate(api.snapshot, process.env.SF_DAY_IMAGE);
+      }
       const image = Image.base(
         "node@sha256:d3f9b422a9bdb6b3fd243ea1965f668f136163d2df6c37ae2821302825c94e41",
       ).dockerfileCommands(["USER node", "WORKDIR /tmp"]);
@@ -154,9 +151,10 @@ export async function open(phase, minutes = 5, template = "base") {
         {
           name: "symphony-" + owner,
           labels: { owner },
-          image,
+          ...(day
+            ? { snapshot: day }
+            : { image, resources: { cpu: 1, memory: 1, disk: 3 } }),
           user: "node",
-          resources: { cpu: 1, memory: 1, disk: 3 },
           networkBlockAll: true,
           public: false,
           autoStopInterval: 3,
@@ -236,7 +234,19 @@ export async function open(phase, minutes = 5, template = "base") {
     }
   }
   let snapshotAllowed = e2b && template === "base";
+  let dayAllowed = !e2b && !day && process.env.SF_STAGE === "B";
   const worker = {
+    async createDaySnapshot() {
+      assert(dayAllowed);
+      dayAllowed = false;
+      await verifyImage(worker);
+      await worker.run(
+        "test ! -e /home/node/.sf-codex && (ln codex /home/node/.sf-codex || cp codex /home/node/.sf-codex)",
+      );
+      await safe("private snapshot", () =>
+        captureDay(box, api.snapshot, process.env.SF_DAY_IMAGE),
+      );
+    },
     destroy,
     async createSnapshot() {
       assert.ok(snapshotAllowed);
@@ -249,7 +259,10 @@ export async function open(phase, minutes = 5, template = "base") {
     upload: (name, data) =>
       safe("upload", async () => {
         assert.match(name, /^hf-[a-z0-9.]+$/);
-        if (!/^hf-part[0-9]{3}$/.test(name)) snapshotAllowed = false;
+        if (!/^hf-part[0-9]{3}$/.test(name)) {
+          snapshotAllowed = false;
+          dayAllowed = false;
+        }
         if (e2b) return box.files.write("/tmp/" + name, data);
         await box.fs.uploadFile(data, "/tmp/" + name, 90);
       }),
@@ -285,4 +298,27 @@ export async function open(phase, minutes = 5, template = "base") {
       }),
   };
   return worker;
+}
+
+function client(Daytona, key) {
+  return new Daytona({
+    apiKey: key,
+    apiUrl: "https://app.daytona.io/api",
+    target: "eu",
+    requestTimeoutMs: 30000,
+    useDeprecatedPolling: true,
+    otelEnabled: false,
+  });
+}
+export async function cleanupDay() {
+  const [, key] = await keys();
+  const sdk = createRequire(join(process.env.CAPSULE_PI_DIR, "package.json"));
+  const { Daytona, DaytonaNotFoundError } = await import(
+    pathToFileURL(sdk.resolve("@daytona/sdk"))
+  );
+  await removeDay(
+    client(Daytona, key).snapshot,
+    process.env.SF_DAY_IMAGE,
+    DaytonaNotFoundError,
+  );
 }

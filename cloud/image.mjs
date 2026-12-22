@@ -37,7 +37,8 @@ export async function verifyImage(box) {
   );
   assert.ok(actual === digest, "Codex image digest mismatch");
   assert.ok(
-    (await box.run("./codex --version")) === "codex-cli 0.172.0",
+    (await box.run("./codex --version 2>/dev/null")).trim() ===
+      "codex-cli 0.172.0",
     "Unexpected Codex version",
   );
   return digest;
@@ -57,4 +58,41 @@ export async function deleteSnapshot(Sandbox, key, id) {
   } catch {
     throw Error("E2B snapshot deletion unconfirmed");
   }
+}
+
+// Snapshot backends can restore /tmp and home on different filesystems.
+// Never execute a candidate until the expected bytes have been checked.
+export async function readyDay(box, log, archive) {
+  const probe = await box.run(
+    pristine +
+      "\n" +
+      [
+        "for f in codex /home/node/.sf-codex; do",
+        ' if test -L "$f"; then exit 1;',
+        ' elif test ! -e "$f"; then echo missing;',
+        ' elif test -f "$f" && test -r "$f"; then sha256sum "$f" | cut -d" " -f1;',
+        " else echo unreadable; fi; done",
+      ].join("\n"),
+  );
+  const hashes = probe.trim().split(/\s+/);
+  assert.equal(hashes.length, 2);
+  const copies = hashes.map((x) =>
+    x === digest
+      ? "verified"
+      : ["missing", "unreadable"].includes(x)
+        ? x
+        : "mismatch",
+  );
+  log({ copies });
+  if (copies.every((x) => x === "missing")) {
+    log({ coldFallback: true });
+    return prepare(box, archive);
+  }
+  assert(!copies.includes("mismatch") && copies.includes("verified"));
+  if (copies[0] !== "verified") {
+    assert.equal(copies[0], "missing");
+    await box.run("set -C; umask 077; cat /home/node/.sf-codex > codex");
+  }
+  await box.run("test -x codex || chmod 700 codex");
+  return verifyImage(box);
 }
