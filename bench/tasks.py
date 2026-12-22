@@ -26,34 +26,73 @@ class Case(NamedTuple):
 
 
 CASES = (
-    Case("expired(now, deadline)", "now > deadline", "now >= deadline",
-         "A lease expires at its deadline, including at equality."),
-    Case("free_slots(limit, active)", "limit - active", "max(0, limit - active)",
-         "A pool temporarily above its limit must report zero free slots."),
-    Case("page_count(total, size)", "total // size", "(total + size - 1) // size",
-         "Count partial pages. Total is nonnegative and page size is positive."),
-    Case("can_retry(attempts, limit)", "attempts <= limit", "attempts < limit",
-         "The attempt cap includes the initial attempt. Never exceed it."),
-    Case("overlaps(start, end, other_start, other_end)",
-         "start <= other_end and other_start <= end",
-         "start < other_end and other_start < end",
-         "Two nonempty half-open reservations that only touch do not overlap."),
-    Case("accept_update(current, incoming)", "incoming >= current", "incoming > current",
-         "Only a strictly newer revision may replace the current value."),
-    Case("retry_delay(base, cap, step)", "max(cap, base * 2 ** step)",
-         "min(cap, base * 2 ** step)",
-         "Cap the exponential delay instead of enforcing a minimum."),
-    Case("worker_key(label)", "label.lower()", "label.strip().casefold()",
-         "Trim surrounding whitespace and normalize labels for Unicode caseless matching."),
-    Case("mean_duration(total, count)", "total / count", "total / count if count else 0",
-         "Return zero if there are no samples."),
-    Case("unique_hosts(hosts)", "list(set(hosts))", "list(dict.fromkeys(hosts))",
-         "Deduplicate host strings while retaining their first-seen order."),
+    Case(
+        "expired(now, deadline)",
+        "now > deadline",
+        "now >= deadline",
+        "A lease expires at its deadline, including at equality.",
+    ),
+    Case(
+        "free_slots(limit, active)",
+        "limit - active",
+        "max(0, limit - active)",
+        "A pool temporarily above its limit must report zero free slots.",
+    ),
+    Case(
+        "page_count(total, size)",
+        "total // size",
+        "(total + size - 1) // size",
+        "Count partial pages. Total is nonnegative and page size is positive.",
+    ),
+    Case(
+        "can_retry(attempts, limit)",
+        "attempts <= limit",
+        "attempts < limit",
+        "The attempt cap includes the initial attempt. Never exceed it.",
+    ),
+    Case(
+        "overlaps(start, end, other_start, other_end)",
+        "start <= other_end and other_start <= end",
+        "start < other_end and other_start < end",
+        "Two nonempty half-open reservations that only touch do not overlap.",
+    ),
+    Case(
+        "accept_update(current, incoming)",
+        "incoming >= current",
+        "incoming > current",
+        "Only a strictly newer revision may replace the current value.",
+    ),
+    Case(
+        "retry_delay(base, cap, step)",
+        "max(cap, base * 2 ** step)",
+        "min(cap, base * 2 ** step)",
+        "Cap the exponential delay instead of enforcing a minimum.",
+    ),
+    Case(
+        "worker_key(label)",
+        "label.lower()",
+        "label.strip().casefold()",
+        "Trim surrounding whitespace and normalize labels for Unicode caseless matching.",
+    ),
+    Case(
+        "mean_duration(total, count)",
+        "total / count",
+        "total / count if count else 0",
+        "Return zero if there are no samples.",
+    ),
+    Case(
+        "unique_hosts(hosts)",
+        "list(set(hosts))",
+        "list(dict.fromkeys(hosts))",
+        "Deduplicate host strings while retaining their first-seen order.",
+    ),
 )
 
 
 def read_regular(path):
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+    with os.fdopen(
+        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+    ) as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise ValueError("Expected a regular file")
         data = f.read(8193)
@@ -83,7 +122,10 @@ def main():
             raise ValueError("Refusing symlink workspace")
         if args.action == "init":
             root.mkdir(parents=True, exist_ok=True)
-            for name, content in (("TASK.md", case.task()), ("repair.py", case.source())):
+            for name, content in (
+                ("TASK.md", case.task()),
+                ("repair.py", case.source()),
+            ):
                 with (root / name).open("x", encoding="utf-8") as output:
                     output.write(content)
         else:

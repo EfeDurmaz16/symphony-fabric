@@ -24,13 +24,18 @@ elif sys.argv[1:3] == ["login", "status"]:
 elif "exec" in sys.argv:
     emit(type="thread.started", thread_id="fixture")
     edit()
-    emit(type="turn.completed", usage=dict(input_tokens=0, cached_input_tokens=0, output_tokens=0))
+    emit(
+        type="turn.completed",
+        usage={"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0},
+    )
 else:
     for line in sys.stdin:
         req = json.loads(line)
         if "id" not in req:
             continue
-        emit(id=req["id"], result={"thread": {"id": "fixture"}, "turn": {"id": "trial"}})
+        emit(
+            id=req["id"], result={"thread": {"id": "fixture"}, "turn": {"id": "trial"}}
+        )
         if req.get("method") == "turn/start":
             edit()
             emit(method="turn/completed")

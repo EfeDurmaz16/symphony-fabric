@@ -17,8 +17,15 @@ class Tasks(unittest.TestCase):
 
     def invoke(self, action, index, path, success=True):
         p = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("tasks.py")),
-             action, str(index), str(path)], capture_output=True,
+            [
+                sys.executable,
+                str(Path(__file__).with_name("tasks.py")),
+                action,
+                str(index),
+                str(path),
+            ],
+            check=False,
+            capture_output=True,
         )
         self.assertEqual(p.returncode == 0, success, p.stderr)
 
@@ -37,7 +44,9 @@ class Tasks(unittest.TestCase):
         self.invoke("init", 1, self.root)
         candidate = self.root / "repair.py"
         marker = self.root / "marker"
-        candidate.write_text(CASES[0].source(True) + f"open({str(marker)!r}, 'w').close()")
+        candidate.write_text(
+            CASES[0].source(True) + f"open({str(marker)!r}, 'w').close()"
+        )
         self.invoke("check", 1, self.root, False)
         self.assertFalse(marker.exists())
         marker.write_text(CASES[0].source(True))

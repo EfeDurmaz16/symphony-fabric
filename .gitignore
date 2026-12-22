@@ -4,3 +4,4 @@ __pycache__/
 .venv/
 runs/
 node_modules/
+.ruff_cache/
