@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tasks import CASES, validate
+from bench.tasks import CASES, validate
 
 
 class Tasks(unittest.TestCase):
