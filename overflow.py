@@ -25,6 +25,7 @@ def recover(call, workspace, goal, check, emit, key):
                     stdin=subprocess.DEVNULL,
                     stdout=output,
                 )
+            fast = os.environ.get("SF_STAGE") in ("B", "C", "D", "E")
             first = None
             baseline = None
             ready = False
@@ -64,7 +65,10 @@ def recover(call, workspace, goal, check, emit, key):
                         "Provider bridge stopped. Inspect cleanup before retry."
                     )
                 if ready and (root / "lost").exists() and not replaced:
-                    replace()
+                    if fast:
+                        replace(job, first, ready)
+                    else:
+                        replace()
                     replaced = True
                     emit("Source worker gone. Waiting for Fabric recovery.")
 
@@ -78,6 +82,7 @@ def recover(call, workspace, goal, check, emit, key):
                     operation_key=key,
                     replay_safe=True,
                     timeout=525,
+                    wake_on_loss=root / "lost" if fast else None,
                 )
                 if child.wait(timeout=45) != 0 or not ready:
                     raise RuntimeError("Incomplete provider result")

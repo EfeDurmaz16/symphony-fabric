@@ -142,6 +142,7 @@ def run(
     project=None,
     timeout=1800,
     replay_safe=False,
+    wake_on_loss: Path | None = None,
 ) -> str:
     """Caller must authorize paid replay before supplying an overflow node."""
     args = ["run", "--goal", goal]
@@ -288,7 +289,16 @@ def run(
                     )
                     requested = True
                     emit("Requested recovery from the acknowledged workspace")
-            time.sleep(delay)
+            if wake_on_loss is not None:
+                until = time.monotonic() + delay
+                while time.monotonic() < until:
+                    if wake_on_loss.exists():
+                        wake_on_loss = None
+                        delay = 0.05
+                        break
+                    time.sleep(0.01)
+            else:
+                time.sleep(delay)
             delay = min(1.0, delay * 2)
     except BaseException as error:
         try:

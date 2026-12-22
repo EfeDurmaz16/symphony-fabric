@@ -79,9 +79,10 @@ def proxies(root: Path, binary: str, path: str):
         raise ValueError("Expected relative project path")
     with ExitStack() as stack:
 
-        def node(name):
+        def node(name, *, reopen=False):
             home = root / ("node-" + name)
-            home.mkdir(mode=0o700)
+            if not reopen:
+                home.mkdir(mode=0o700)
             if name in ("a", "b"):
                 adapter = home / "codex"
                 argv = [
@@ -135,22 +136,45 @@ def proxies(root: Path, binary: str, path: str):
 
             return proc, info, call
 
-        _, authority, call = node("authority")
+        leader, authority, call = node("authority")
         call(None, "managed", "drain", authority["node"])
 
         def pair(name):
             proc, info, remote = node(name)
             remote(None, "node", "add", authority["node"])
             call(None, "node", "add", info["node"], info["listen"])
-            return proc
+            return proc, info["node"]
 
-        runner = pair("a")
+        runner, runner_id = pair("a")
 
-        def replace():
+        def replace(job=None, attempt=None, checkpoint=None):
             if (root / "retired").exists():
                 return
             _stop(runner)
             (root / "retired").touch()
+            if job:
+                # This isolated authority owns just one fixture job.
+                # Keep a single journal writer across the offline stop receipt.
+                _stop(leader)
+                home = root / "node-authority"
+                helper = Path(os.environ["SF_STOP_BIN"]).resolve(strict=True)
+                subprocess.run(
+                    [helper, job, attempt, runner_id, checkpoint],
+                    cwd=home,
+                    env={
+                        "HOME": str(home),
+                        "FABRIC_HOME": str(home / "state"),
+                        "PATH": "/usr/bin:/bin",
+                    },
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    check=True,
+                    timeout=10,
+                )
+                _, resumed, _ = node("authority", reopen=True)
+                if resumed["node"] != authority["node"]:
+                    raise RuntimeError("Journal identity changed")
+                call(None, "managed", "drain", authority["node"])
             pair("b")
 
         try:
