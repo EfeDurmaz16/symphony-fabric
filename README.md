@@ -39,6 +39,8 @@ Use a fresh output path each time. Read events.jsonl for dispatch samples and va
 
 [Reproduce the paired loss experiment](LIVE.md#paired-executor-loss-on-issue-2) with temporary local directories or real sandboxes. A clean replacement receives a verified edit and two messages. A second Codex process must resume the original session ID and answer a question using only the prior conversation. This feature is limited to the isolated benchmark.
 
+[Live results and tradeoffs](evidence/stages/README.md) cover verified loss, reusable runtimes, parallel setup and a warm standby.
+
 ## Results
 
 One local run per arm. Startup, Git fixture creation and provider dependency installation are excluded. Timings include the orchestrator and AST validation. Tasks supply the required expression. There is no coding quality or productivity claim.

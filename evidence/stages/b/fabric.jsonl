@@ -1,0 +1,12 @@
+{"time_ns": 3116214929764833, "message": "overflow"}
+{"time_ns": 3116215208404708, "message": "Fabric 01MAESWSHHY3BR5EZSW13RJHG9 parked"}
+{"time_ns": 3116215539661250, "message": "Fabric 01MAESWSHHY3BR5EZSW13RJHG9 running"}
+{"time_ns": 3116288341370625, "message": "Confirmed edit checkpoint a0bda5d7eab5c85c7eb769fe633ca0b6647c63b5c2e864b14b88ceca576dea06"}
+{"time_ns": 3116289348999166, "message": "Source worker gone. Waiting for Fabric recovery."}
+{"time_ns": 3116289354177250, "message": "Fabric 01MAESWSHHY3BR5EZSW13RJHG9 unknown"}
+{"time_ns": 3116289379195916, "message": "Requested recovery from the acknowledged workspace"}
+{"time_ns": 3116289489810208, "message": "Fabric 01MAESWSHHY3BR5EZSW13RJHG9 parked"}
+{"time_ns": 3116289811030291, "message": "Fabric 01MAESWSHHY3BR5EZSW13RJHG9 running"}
+{"time_ns": 3116331003288750, "message": "Fabric 01MAESWSHHY3BR5EZSW13RJHG9 succeeded"}
+{"time_ns": 3116331029724166, "message": "verified superseded source and restored successor 01MAESWSHHY3BR5EZSW13RJHG9"}
+{"time_ns": 3116331118438875, "message": "verified"}

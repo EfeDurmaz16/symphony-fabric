@@ -60,3 +60,43 @@ Inspect provider.log in each directory and control.json or treatment.json. Confi
 Both arms use the pinned Symphony orchestrator with an in-memory tracker and a controlled app server bridge. The source CLI returns a text edit, which the guest writes and checks without executing it. The control discards the disposable checkout after deletion and observes what Symphony supplies on retry. It stops before another model call. A persistent workspace could preserve the edit.
 
 The recovery arm forces the cloud route for this fixture. Fabric restores repair.py. The host holds a sanitized, manifest-verified Codex transcript in memory. The replacement CLI resumes the same UUID. Its request must contain the previous user and assistant messages, and its answer must recover a random receipt absent from the second prompt. The command checks the restored edit independently. This does not cover arbitrary tools, host loss, or resuming an interrupted model response. Timing includes different runtime preparation across arms. Do not use this pair as a speed comparison.
+
+## Cumulative recovery experiment
+
+The reference A is the original recovery run above. Build the isolated supervisor helper from the pinned Fabric v0.5.0 source using Rust and Cargo. It uses Fabric's journal API only after this fixture's runner and dedicated authority exit. It checks the current job, attempt, generation, owner and acknowledged checkpoint, then persists the stop and reopens the same authority. Never point the helper at a shared daemon. A supervisor with access to the private run directory is trusted. The provider bridge verifies deletion, the helper does not independently authenticate a provider response.
+
+```sh
+sh bench/build-stop.sh "$deps/fabric"
+for stage in B C D E; do
+  python3.14 paired.py recover "runs/local-$stage" --stage "$stage" || break
+done
+python3.14 metrics.py runs/local-{B,C,D,E}
+```
+
+For a live run, configure the credentials above. Budget four guests per provider with ten minute limits, one private snapshot per provider, and eight subscription requests. Use empty paths and keep the machine awake. The following commands assume Bash or Zsh.
+
+```sh
+private=$(mktemp -d)
+export SF_IMAGE_PATH="$private/e2b" SF_DAY_IMAGE="$private/daytona"
+(
+  set -e
+  cleanup() {
+    status=0
+    if test -f "$SF_IMAGE_PATH"; then node cloud/cleanup.mjs || status=1; fi
+    if test -f "$SF_DAY_IMAGE"; then node cloud/day-cleanup.mjs || status=1; fi
+    return "$status"
+  }
+  trap cleanup EXIT
+  for stage in B C D E; do
+    python3.14 paired.py recover "runs/cloud-$stage" --stage "$stage" --live
+  done
+  python3.14 metrics.py evidence/paired runs/cloud-{B,C,D,E}
+)
+```
+
+* B uses confirmed loss, a short polling interval and a cold destination. It also builds both clean snapshots. The report retains the full duration and separately subtracts the target snapshot creation interval.
+* C starts Daytona from the prepared snapshot after Fabric grants a replacement.
+* D starts Daytona on verified loss while Fabric recovers.
+* E starts one standby during the first turn and stages immutable files as soon as the host verifies their manifest. The loss injection does not wait for prefetch. The second turn still requires confirmed source deletion and a matching restored file from Fabric.
+
+Negative offsets indicate work before loss. Inspect checkpoint to completion and target lifetime alongside recovery. No stage shortens global heartbeat timeouts. This experiment keeps the host alive and cannot recover its in-memory transcript if it crashes.
