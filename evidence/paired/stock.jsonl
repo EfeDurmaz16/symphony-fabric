@@ -1,0 +1,7 @@
+{"name":"e2b","opened":true,"live":true,"ms":2935}
+{"binaryReady":true,"live":true,"ms":49559}
+{"imageReady":true,"fromSnapshot":false,"live":true,"ms":52595}
+{"input_tokens":113,"output_tokens":21,"live":true,"ms":58837}
+{"phase":"a","sessionHash":"b951aa3662816c6bfd48c6eb76f5b54f5b8152befb959a2d79e865c86d420ca3","historyVerified":false,"live":true,"ms":65025}
+{"checkpoint":"6ef6f762c42d8658ec6eb40fa5616ad0ce2601e92901fbc1d789018d6eac1133","edit":"f3dc34f6789b5e3cc71dd0b9a4aa70ac46cfd7de21145ca5048ed9cdc975a989","live":true,"ms":66040}
+{"name":"e2b","deleted":true,"verified404":true,"live":true,"ms":66809}

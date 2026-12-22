@@ -1,0 +1,13 @@
+{"name":"e2b","opened":true,"live":true,"ms":3942}
+{"imageReady":true,"fromSnapshot":true,"live":true,"ms":11458}
+{"input_tokens":113,"output_tokens":21,"live":true,"ms":18276}
+{"phase":"a","sessionHash":"aa04c300bb7568b593871f7dbf8c5c9a07d889f6dc88d582d2c7cc0e76379dfe","historyVerified":false,"live":true,"ms":24995}
+{"checkpoint":"10feea59340d3bee2d290630f69ce6bfd840c8762dc38910dc59e9808e0d1f72","edit":"f3dc34f6789b5e3cc71dd0b9a4aa70ac46cfd7de21145ca5048ed9cdc975a989","live":true,"ms":25941}
+{"name":"e2b","deleted":true,"verified404":true,"live":true,"ms":32261}
+{"name":"daytona","opened":true,"live":true,"ms":46882}
+{"runtimeReadyMs":21874,"live":true,"ms":54135}
+{"restoreMs":22357,"live":true,"ms":54618}
+{"input_tokens":156,"output_tokens":12,"live":true,"ms":57624}
+{"phase":"b","sessionHash":"aa04c300bb7568b593871f7dbf8c5c9a07d889f6dc88d582d2c7cc0e76379dfe","historyVerified":true,"live":true,"ms":58372}
+{"syntaxVerified":true,"verifiedMs":26268,"live":true,"ms":58529}
+{"name":"daytona","deleted":true,"verified404":true,"live":true,"ms":59920}
