@@ -25,8 +25,6 @@ if (
     != b"codex-cli 0.172.0"
 ):
     raise SystemExit("Version mismatch")
-for key in ("OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "OPENAI_ORG_ID"):
-    env.pop(key, None)
 status = subprocess.run(
     [binary, "login", "status"],
     env=env,

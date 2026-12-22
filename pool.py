@@ -14,7 +14,7 @@ from pathlib import Path
 def _proxy(root, name, phase, args):
     """Translate Fabric's subprocess protocol to a private file exchange."""
     if args[:1] == ["--version"]:
-        print("codex-cli 0.155.1 (Hermes proxy)")
+        print("codex-cli 0.172.0 (Symphony proxy)")
         return
     if args[:1] == ["login"]:
         return

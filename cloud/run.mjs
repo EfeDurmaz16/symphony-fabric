@@ -1,4 +1,5 @@
 // Private file rendezvous with the two local Fabric proxies.
+import {gunzipSync} from "node:zlib";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -83,8 +84,8 @@ assert(task.equals(Buffer.from(spec)) && input.equals(Buffer.from(source)));
 const archive = live ? await readFile(env.SYM_CODEX_GZ) : null;
 if (live) {
   assert.equal(
-    sha(archive),
-    "ff4cbbdec4cba6e1a67fdf41ba2495b5dce748919e160e754cc88f2fa0dd51ed",
+    sha(gunzipSync(archive, {maxOutputLength: 512 * 1024 * 1024})),
+    "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
   );
   assert(
     isAbsolute(env.PY) &&
