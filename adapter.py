@@ -82,7 +82,11 @@ def dispatch(goal):
     while True:
         check()
         try:
-            slot = route(root, call)
+            if os.environ.get("SF_SESSION") == "recover":
+                require(os.environ.get("SF_TREATMENT") == "yes" and cwd.name == "2")
+                slot = None
+            else:
+                slot = route(root, call)
             break
         except BlockingIOError:
             if time.monotonic() > deadline:

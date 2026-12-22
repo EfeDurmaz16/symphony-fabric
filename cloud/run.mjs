@@ -1,5 +1,5 @@
 // Private file rendezvous with the two local Fabric proxies.
-import {gunzipSync} from "node:zlib";
+import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -84,7 +84,7 @@ assert(task.equals(Buffer.from(spec)) && input.equals(Buffer.from(source)));
 const archive = live ? await readFile(env.SYM_CODEX_GZ) : null;
 if (live) {
   assert.equal(
-    sha(gunzipSync(archive, {maxOutputLength: 512 * 1024 * 1024})),
+    sha(gunzipSync(archive, { maxOutputLength: 512 * 1024 * 1024 })),
     "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
   );
   assert(
@@ -93,11 +93,12 @@ if (live) {
       existsSync(join(env.LANE, "relay.py")),
   );
 }
-async function sandbox(name, fn) {
+async function sandbox(name, fn, image, setup) {
   check();
-  const box = live ? await open(name, 10) : await local();
+  const box = live ? await open(name, 10, image) : await local();
   try {
     log({ name, opened: true });
+    if (setup) await setup(box);
     await box.upload("hf-task", task);
     await box.upload("hf-check.py", checker);
     await box.run("cp hf-task TASK.md && python3 --version");
@@ -116,9 +117,9 @@ async function verify(box) {
   assert(out.length > 0 && out.length <= 8192);
   return out;
 }
-function relay() {
+function relay(messages, fallback) {
   check();
-  if (!live) return answer;
+  if (!live) return fallback ?? answer;
   const content =
     "Return only the complete corrected Python source, without fences or explanation. Do not use tools.\n" +
     spec +
@@ -128,7 +129,7 @@ function relay() {
     timeout: 30000,
     input: JSON.stringify({
       model: "gpt-6.2-sol",
-      messages: [{ role: "user", content }],
+      messages: messages ?? [{ role: "user", content }],
     }),
   });
   assert.equal(reply.status, 0, "Sol relay failed");
@@ -137,90 +138,111 @@ function relay() {
   log({ input_tokens, output_tokens });
   return text;
 }
-const edit = await sandbox("e2b", async (box) => {
-  if (live) {
-    const size = 8 * 1024 * 1024;
-    for (let i = 0; i < archive.length; i += size) {
-      check();
-      await box.upload(
-        "hf-part" + String(i / size).padStart(3, "0"),
-        archive.subarray(i, i + size),
+if (env.SF_SESSION) {
+  const { paired } = await import("./paired.mjs");
+  await paired({
+    sandbox,
+    relay,
+    verify,
+    publish,
+    wait,
+    check,
+    now,
+    log,
+    sha,
+    core,
+    input,
+    answer,
+    archive,
+    spec,
+    source,
+  });
+} else {
+  const edit = await sandbox("e2b", async (box) => {
+    if (live) {
+      const size = 8 * 1024 * 1024;
+      for (let i = 0; i < archive.length; i += size) {
+        check();
+        await box.upload(
+          "hf-part" + String(i / size).padStart(3, "0"),
+          archive.subarray(i, i + size),
+        );
+      }
+      assert.equal(
+        await box.run(
+          "cat hf-part* | gzip -dc > codex && chmod 700 codex && sha256sum codex | cut -d' ' -f1",
+        ),
+        "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
       );
     }
-    assert.equal(
-      await box.run(
-        "cat hf-part* | gzip -dc > codex && chmod 700 codex && sha256sum codex | cut -d' ' -f1",
-      ),
-      "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
+    await box.upload(
+      "hf-guest.py",
+      await readFile(new URL("./guest.py", import.meta.url)),
     );
-  }
-  await box.upload(
-    "hf-guest.py",
-    await readFile(new URL("./guest.py", import.meta.url)),
-  );
-  await box.upload("hf-source", input);
-  const bin = live ? "./codex" : "$(command -v codex)";
-  assert.equal(
-    await box.run("cp hf-source repair.py && " + bin + " --version"),
-    "codex-cli 0.172.0",
-  );
-  let ended = false;
-  const proc = box
-    .run(
-      "python3 hf-guest.py " +
-        bin +
-        " >output 2>errors && cp repair.py hf-edit && echo done",
-    )
-    .catch(() => "failed")
-    .finally(() => {
-      ended = true;
-    });
-  for (let n = 0; n < 35; n++) {
-    check();
-    if (ended) break;
-    if ((await box.run("if test -f request; then echo ok; fi")) === "ok") {
-      await box.upload("hf-reply", Buffer.from(relay()));
-      await box.run("mv hf-reply reply");
-      break;
+    await box.upload("hf-source", input);
+    const bin = live ? "./codex" : "$(command -v codex)";
+    assert.equal(
+      await box.run("cp hf-source repair.py && " + bin + " --version"),
+      "codex-cli 0.172.0",
+    );
+    let ended = false;
+    const proc = box
+      .run(
+        "python3 hf-guest.py " +
+          bin +
+          " >output 2>errors && cp repair.py hf-edit && echo done",
+      )
+      .catch(() => "failed")
+      .finally(() => {
+        ended = true;
+      });
+    for (let n = 0; n < 35; n++) {
+      check();
+      if (ended) break;
+      if ((await box.run("if test -f request; then echo ok; fi")) === "ok") {
+        await box.upload("hf-reply", Buffer.from(relay()));
+        await box.run("mv hf-reply reply");
+        break;
+      }
+      await sleep(250);
     }
-    await sleep(250);
-  }
-  assert.equal(await proc, "done");
-  const data = await box.download("hf-edit");
-  assert(data.length && data.length <= 8192 && !data.equals(input));
-  const manifest = core.createArtifactManifest([
-    {
-      name: "repair.py",
-      path: "repair.py",
-      sizeBytes: data.length,
-      sha256: sha(data),
-      contentType: "application/octet-stream",
-    },
-  ]);
-  assert(core.verifyArtifactManifest(manifest).valid);
-  log({ checkpoint: manifest.digest.value });
-  await publish("a.out", data);
-  await wait("inject");
-  return manifest;
-});
-const lost = now();
-await publish("lost", "ok");
-const restored = await wait("b.in");
-assert(
-  core.verifyArtifactManifest(edit).valid &&
-    sha(restored) === edit.entries[0].sha256,
-);
-const result = await sandbox("daytona", async (box) => {
-  await box.upload("hf-edit", restored);
-  await box.run("cp hf-edit repair.py");
-  assert.equal(
-    await box.run("sha256sum repair.py | cut -d' ' -f1"),
-    sha(restored),
+    assert.equal(await proc, "done");
+    const data = await box.download("hf-edit");
+    assert(data.length && data.length <= 8192 && !data.equals(input));
+    const manifest = core.createArtifactManifest([
+      {
+        name: "repair.py",
+        path: "repair.py",
+        sizeBytes: data.length,
+        sha256: sha(data),
+        contentType: "application/octet-stream",
+      },
+    ]);
+    assert(core.verifyArtifactManifest(manifest).valid);
+    log({ checkpoint: manifest.digest.value });
+    await publish("a.out", data);
+    await wait("inject");
+    return manifest;
+  });
+  const lost = now();
+  await publish("lost", "ok");
+  const restored = await wait("b.in");
+  assert(
+    core.verifyArtifactManifest(edit).valid &&
+      sha(restored) === edit.entries[0].sha256,
   );
-  log({ restoreMs: now() - lost });
-  const out = await verify(box);
-  assert(out.equals(restored));
-  log({ syntaxVerified: true });
-  return out;
-});
-await publish("b.out", result);
+  const result = await sandbox("daytona", async (box) => {
+    await box.upload("hf-edit", restored);
+    await box.run("cp hf-edit repair.py");
+    assert.equal(
+      await box.run("sha256sum repair.py | cut -d' ' -f1"),
+      sha(restored),
+    );
+    log({ restoreMs: now() - lost });
+    const out = await verify(box);
+    assert(out.equals(restored));
+    log({ syntaxVerified: true });
+    return out;
+  });
+  await publish("b.out", result);
+}
