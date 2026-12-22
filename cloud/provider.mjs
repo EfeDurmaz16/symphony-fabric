@@ -9,6 +9,45 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { createSnapshot, deleteSnapshot, verifyImage } from "./image.mjs";
+
+const images = new Set();
+
+export async function authorizeImage(id) {
+  assert.ok(
+    typeof id === "string" &&
+      /^[a-zA-Z0-9_.:/-]{1,256}$/.test(id) &&
+      id !== "base",
+  );
+  if (images.has(id)) return;
+  const fd = await openFile(
+    process.env.SF_IMAGE_PATH,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const stat = await fd.stat();
+    assert.ok(
+      stat.isFile() &&
+        stat.uid === process.getuid() &&
+        stat.nlink === 1 &&
+        (stat.mode & 0o777) === 0o600 &&
+        stat.size <= 256,
+    );
+    assert.ok((await fd.readFile("utf8")) === id);
+  } finally {
+    await fd.close();
+  }
+}
+
+export async function cleanupImage(id) {
+  await authorizeImage(id);
+  const [key] = await keys();
+  const sdk = createRequire(join(process.env.CAPSULE_PI_DIR, "package.json"));
+  const { Sandbox } = await import(pathToFileURL(sdk.resolve("e2b")));
+  await deleteSnapshot(Sandbox, key, id);
+  images.delete(id);
+}
+
 async function keys() {
   assert.equal(
     process.env.PI_FREE_CONFIRMED,
@@ -70,7 +109,11 @@ async function verify(e2b, id, key, deleted) {
   throw Error("Sandbox absence unconfirmed");
 }
 
-export async function open(phase, minutes = 5) {
+export async function open(phase, minutes = 5, template = "base") {
+  if (template !== "base") {
+    assert.equal(phase, "e2b");
+    await authorizeImage(template);
+  }
   assert.ok(["e2b", "daytona"].includes(phase) && [5, 10].includes(minutes));
   const [source, target] = await keys();
   const e2b = phase === "e2b",
@@ -82,7 +125,7 @@ export async function open(phase, minutes = 5) {
   try {
     if (e2b) {
       const { Sandbox } = await import(pathToFileURL(sdk.resolve("e2b")));
-      box = await Sandbox.create("base", {
+      box = await Sandbox.create(template, {
         apiKey: key,
         timeoutMs: minutes * 60000,
         secure: true,
@@ -192,11 +235,21 @@ export async function open(phase, minutes = 5) {
       );
     }
   }
-  return {
+  let snapshotAllowed = e2b && template === "base";
+  const worker = {
     destroy,
+    async createSnapshot() {
+      assert.ok(snapshotAllowed);
+      snapshotAllowed = false;
+      await verifyImage(worker);
+      const image = await safe("snapshot", () => createSnapshot(box));
+      images.add(image);
+      return image;
+    },
     upload: (name, data) =>
       safe("upload", async () => {
         assert.match(name, /^hf-[a-z0-9.]+$/);
+        if (!/^hf-part[0-9]{3}$/.test(name)) snapshotAllowed = false;
         if (e2b) return box.files.write("/tmp/" + name, data);
         await box.fs.uploadFile(data, "/tmp/" + name, 90);
       }),
@@ -231,4 +284,5 @@ export async function open(phase, minutes = 5) {
         return result.result.trim();
       }),
   };
+  return worker;
 }
